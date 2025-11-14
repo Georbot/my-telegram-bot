@@ -1,65 +1,42 @@
 import os
-from aiogram import Bot, Dispatcher, types
-from aiogram.filters import CommandStart
-from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton
-from dotenv import load_dotenv
-import asyncio
-
-load_dotenv()
+from flask import Flask, request
+from telegram import Update
+from telegram.ext import ApplicationBuilder, CommandHandler, ContextTypes
 
 TOKEN = os.getenv("BOT_TOKEN")
-ADMIN_LINK = "https://t.me/dovidka_Ukraine"
+WEBHOOK_URL = os.getenv("RENDER_EXTERNAL_URL")
 
-bot = Bot(token=TOKEN)
-dp = Dispatcher()
+app = Flask(__name__)
+bot_app = ApplicationBuilder().token(TOKEN).build()
 
+@app.route("/")
+def home():
+    return "Bot is running!", 200
 
-# --------- КНОПКИ ---------
-def menu():
-    kb = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="ДЛЯ 3СУ", callback_data="3su")],
-        [InlineKeyboardButton(text="Відстрочка", callback_data="group2")],
-        [InlineKeyboardButton(text="Виїзд за кордон", callback_data="exit")],
-        [InlineKeyboardButton(text="Зв’язок з адміністратором", url=ADMIN_LINK)]
-    ])
-    return kb
+@app.route(f"/webhook/{TOKEN}", methods=["POST"])
+async def webhook():
+    update = Update.de_json(request.get_json(), bot_app.bot)
+    await bot_app.process_update(update)
+    return "OK", 200
 
+async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.message.reply_text("🔥 Привіт! Бот працює на Render!")
 
-# --------- ОБРОБНИКИ ---------
+async def ping(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.message.reply_text("🏓 Pong!")
 
-@dp.message(CommandStart())
-async def start(message: types.Message):
-    await message.answer(
-        "👋 Вітаю! Оберіть категорію нижче:",
-        reply_markup=menu()
-    )
+bot_app.add_handler(CommandHandler("start", start))
+bot_app.add_handler(CommandHandler("ping", ping))
 
+async def setup_webhook():
+    url = f"{WEBHOOK_URL}/webhook/{TOKEN}"
+    await bot_app.bot.set_webhook(url)
 
-@dp.callback_query(lambda c: c.data in ["3su", "group2", "exit"])
-async def on_click(callback: types.CallbackQuery):
-    if callback.data == "3su":
-        text = "Робимо другу групу інвалідності безстроково по передоплаті (на вас або на члена сімʼї)."
-
-    elif callback.data == "group2":
-        text = "Робимо другу групу інвалідності безстроково по передоплаті (на вас або на члена сімʼї)."
-
-    elif callback.data == "exit":
-        text = (
-            "Інформація щодо виїзду за кордон змінюється тому\n"
-            "для актуальних даних звертайтесь до адміністратора 👇\n\n"
-            f"{ADMIN_LINK}"
-        )
-
-    await callback.message.answer(text)
-    await callback.answer()
-
-
-# --------- СТАРТ БОТА ---------
-
-async def main():
-    print("BOT IS RUNNING...")
-    await dp.start_polling(bot)
-
+@app.before_first_request
+def init_bot():
+    bot_app.initialize()
+    bot_app.create_task(setup_webhook())
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    port = int(os.environ.get("PORT", 5000))
+    app.run(host="0.0.0.0", port=port)
